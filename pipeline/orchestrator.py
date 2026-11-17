@@ -1,0 +1,127 @@
+"""
+The whole pipeline as one plain function, used by the queue worker AND the CLI.
+
+analyse (cached per source):  probe -> audio -> transcript -> loudness -> highlights
+render (per clip):            layout -> captions/hook -> sfx/music -> one ffmpeg pass
+
+Caches live in work_dir, so re-rendering with another caption style or layout
+never re-transcribes or re-asks the LLM.
+"""
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Callable
+
+from app.config import settings
+from pipeline import audio_analysis, media, transcribe
+from pipeline.captions import build_ass, get_style
+from pipeline.highlights import Highlight, find_highlights
+from pipeline.layout import choose_layout
+from pipeline.render import pick_music, render_clip
+from pipeline.sfx import plan_sfx
+
+ProgressFn = Callable[[str, int], None]
+
+
+@dataclass
+class ClipOptions:
+    captions: bool = True
+    caption_style: str = field(default_factory=lambda: settings.caption_style)
+    hook_title: bool = True
+    sfx: bool = True
+    music: bool = False
+    layout: str = field(default_factory=lambda: settings.layout)
+    max_clips: int = field(default_factory=lambda: settings.max_clips_per_job)
+    clip_seconds: int = field(default_factory=lambda: settings.clip_duration_seconds)
+    only: int | None = None  # render just this clip number (1-based); for previews
+    language: str | None = None  # spoken language ("en", "ur", ...); None = auto-detect
+
+
+@dataclass
+class RenderedClip:
+    index: int
+    path: str
+    highlight: Highlight
+    layout: str
+
+
+def process_video(source: str, work_dir: str, out_dir: str, opts: ClipOptions,
+                  progress: ProgressFn | None = None) -> tuple[list[RenderedClip], list[str]]:
+    report = progress or (lambda stage, pct: None)
+    warnings: list[str] = []
+    os.makedirs(work_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
+
+    report("analysing", 5)
+    info = media.probe(source)
+
+    transcript_path = os.path.join(work_dir, "transcript.json")
+    audio_path = os.path.join(work_dir, "audio.wav")
+    if info.has_audio and not os.path.exists(audio_path):
+        media.extract_audio(source, audio_path)
+
+    if os.path.exists(transcript_path):
+        with open(transcript_path) as f:
+            transcript = transcribe.TranscriptResult.from_dict(json.load(f))
+    elif info.has_audio:
+        report("transcribing", 10)
+        transcript = transcribe.transcribe(audio_path, opts.language)
+        with open(transcript_path, "w") as f:
+            json.dump(transcript.to_dict(), f)
+    else:
+        transcript = transcribe.TranscriptResult([], [], info.duration, "")
+        warnings.append("Source has no audio: no captions or highlight detection possible.")
+
+    energy = audio_analysis.loudness_curve(audio_path) if info.has_audio else None
+
+    report("finding_highlights", 35)
+    highlights = _cached_highlights(work_dir, transcript, energy, opts, warnings)
+    if not highlights:
+        raise RuntimeError("No usable highlights found in this video.")
+
+    style = get_style(opts.caption_style)
+    rendered: list[RenderedClip] = []
+    for i, h in enumerate(highlights):
+        if opts.only and i + 1 != opts.only:
+            continue
+        report("rendering", 45 + int(50 * i / len(highlights)))
+        rendered.append(_render_one(i, h, source, info, transcript, style, opts, work_dir, out_dir))
+
+    report("done", 100)
+    return rendered, warnings
+
+
+def _cached_highlights(work_dir, transcript, energy, opts: ClipOptions, warnings) -> list[Highlight]:
+    key = f"highlights_{settings.llm_mode}_{opts.max_clips}x{opts.clip_seconds}.json"
+    path = os.path.join(work_dir, key)
+    if os.path.exists(path):
+        with open(path) as f:
+            return [Highlight.from_dict(d) for d in json.load(f)]
+    found = find_highlights(transcript, energy, opts.max_clips, opts.clip_seconds, warnings)
+    if not any("failed" in w for w in warnings):  # never cache a fallback result
+        with open(path, "w") as f:
+            json.dump([h.to_dict() for h in found], f, indent=2)
+    return found
+
+
+def _render_one(i, h: Highlight, source, info, transcript, style, opts: ClipOptions,
+                work_dir, out_dir) -> RenderedClip:
+    layout = choose_layout(source, h.start, h.end, info, opts.layout)
+    hook = h.title if opts.hook_title and h.title else None
+
+    ass_text = None
+    if opts.captions or hook:
+        ass_text = build_ass(
+            transcript.words, h.start, h.end, style, layout.caption_y,
+            hook_text=hook, hook_y=layout.hook_y, emphasis=h.emphasis_words, captions=opts.captions,
+        )
+
+    sfx = plan_sfx(h, h.start, h.duration, bool(hook), os.path.join(work_dir, "sfx_cache")) if opts.sfx else []
+    music = pick_music(i) if opts.music else None
+
+    out_path = os.path.join(out_dir, f"clip_{i + 1:02d}.mp4")
+    render_clip(
+        source=source, start=h.start, end=h.end, info=info, layout=layout, ass_text=ass_text,
+        sfx=sfx, music_path=music, out_path=out_path, work_dir=os.path.join(work_dir, f"clip_{i + 1:02d}"),
+    )
+    return RenderedClip(index=i + 1, path=out_path, highlight=h, layout=layout.kind)

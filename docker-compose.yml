@@ -1,0 +1,59 @@
+name: viral-clipper
+
+x-app: &app
+  build: .
+  image: viral-clipper:latest
+  env_file: .env
+  volumes:
+    - ./storage:/app/storage
+    - models:/models  # whisper model downloads once, survives rebuilds
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: clipper
+      POSTGRES_PASSWORD: clipper
+      POSTGRES_DB: clipper
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipper -d clipper"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *app
+    environment:
+      ROLE: api
+      DATABASE_URL: postgresql+psycopg://clipper:clipper@postgres:5432/clipper
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /app/storage
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *app
+    environment:
+      ROLE: worker
+      DATABASE_URL: postgresql+psycopg://clipper:clipper@postgres:5432/clipper
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /app/storage
+
+volumes:
+  pgdata:
+  models:
