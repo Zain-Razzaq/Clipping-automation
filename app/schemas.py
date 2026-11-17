@@ -25,6 +25,8 @@ class JobOut(BaseModel):
     max_clips: int
     clip_seconds: int
     language: str | None = None
+    llm: str | None = None
+    llm_used: str | None = None
     created_at: datetime
 
 

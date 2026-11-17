@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 \
 # Node for the Claude Code CLI
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg fontconfig fonts-noto-core nodejs npm ca-certificates curl libglib2.0-0 \
-    && npm install -g @anthropic-ai/claude-code \
+    && npm install -g @anthropic-ai/claude-code @openai/codex \
     && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/*
 

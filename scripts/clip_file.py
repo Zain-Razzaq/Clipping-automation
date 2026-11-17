@@ -27,6 +27,8 @@ def main() -> None:
     p.add_argument("--music", action="store_true")
     p.add_argument("--only", type=int, default=None, help="render only clip N (fast style previews)")
     p.add_argument("--language", default=None, help='spoken language, e.g. "en", "ur" (default: auto)')
+    p.add_argument("--llm", default=None, choices=["claude", "codex", "anthropic_api", "builtin"],
+                   help="who picks the clips (default: first connected)")
     args = p.parse_args()
 
     source = os.path.abspath(args.source)
@@ -38,19 +40,21 @@ def main() -> None:
         captions=not args.no_captions, caption_style=args.style, hook_title=not args.no_hook,
         sfx=not args.no_sfx, music=args.music, layout=args.layout,
         max_clips=args.clips, clip_seconds=args.seconds, only=args.only, language=args.language,
+        llm=args.llm,
     )
     started = time.time()
-    clips, warnings = process_video(
+    result = process_video(
         source, work_dir, out_dir, opts,
         progress=lambda stage, pct: print(f"[{time.time() - started:6.1f}s] {pct:3d}% {stage}", flush=True),
     )
-    for w in warnings:
+    for w in result.warnings:
         print("WARNING:", w)
+    print("Clips picked by:", result.llm_used)
     print(json.dumps([
         {"file": c.path, "layout": c.layout, "start": c.highlight.start, "end": c.highlight.end,
          "title": c.highlight.title, "score": c.highlight.score, "category": c.highlight.category,
          "emphasis": c.highlight.emphasis_words, "sfx": [s.effect for s in c.highlight.sfx]}
-        for c in clips
+        for c in result.clips
     ], indent=2))
 
 

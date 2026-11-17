@@ -9,6 +9,7 @@ from app.config import settings
 from app.models import Clip, Job, SessionLocal
 from app.schemas import ClipOut, JobCreateResponse, JobOut
 from pipeline.captions import STYLES
+from pipeline.highlights.providers import connected_ids, default_provider, list_providers
 from storage.base import get_storage
 
 router = APIRouter(tags=["jobs"])
@@ -16,10 +17,13 @@ LAYOUTS = {"auto", "crop", "blur"}
 
 
 @router.get("/options")
-def options():
+def options(refresh: bool = False):
+    providers = list_providers(refresh=refresh)
     return {"caption_styles": sorted(STYLES), "layouts": sorted(LAYOUTS),
+            "llms": [p.to_dict() for p in providers],
             "defaults": {"caption_style": settings.caption_style, "layout": settings.layout,
-                         "max_clips": settings.max_clips_per_job, "clip_seconds": settings.clip_duration_seconds}}
+                         "max_clips": settings.max_clips_per_job, "clip_seconds": settings.clip_duration_seconds,
+                         "llm": default_provider()}}
 
 
 @router.post("/jobs", response_model=JobCreateResponse)
@@ -36,6 +40,7 @@ async def create_job(
     max_clips: int = Form(settings.max_clips_per_job),
     clip_seconds: int = Form(settings.clip_duration_seconds),
     language: str | None = Form(None),
+    llm: str | None = Form(None),
 ):
     has_file = file is not None and bool(file.filename)
     if not source_url and not has_file:
@@ -44,12 +49,15 @@ async def create_job(
         raise HTTPException(400, f"caption_style must be one of {sorted(STYLES)}")
     if layout not in LAYOUTS:
         raise HTTPException(400, f"layout must be one of {sorted(LAYOUTS)}")
+    llm = llm or None
+    if llm and llm not in connected_ids():
+        raise HTTPException(400, f"llm '{llm}' is not connected. Connected: {connected_ids()}")
 
     job = Job(
         source_url=source_url or None, want_captions=captions, caption_style=caption_style,
         hook_title=hook_title, want_sfx=sfx, want_music=music, layout=layout,
         max_clips=max(1, min(max_clips, 15)), clip_seconds=max(10, min(clip_seconds, 90)),
-        language=(language or "").strip().lower()[:5] or None,
+        language=(language or "").strip().lower()[:5] or None, llm=llm,
     )
     with SessionLocal() as db:
         db.add(job)

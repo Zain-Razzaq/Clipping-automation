@@ -32,12 +32,12 @@ def run_job(job_id: str) -> None:
             opts = ClipOptions(
                 captions=job.want_captions, caption_style=job.caption_style, hook_title=job.hook_title,
                 sfx=job.want_sfx, music=job.want_music, layout=job.layout,
-                max_clips=job.max_clips, clip_seconds=job.clip_seconds, language=job.language,
+                max_clips=job.max_clips, clip_seconds=job.clip_seconds, language=job.language, llm=job.llm,
             )
-            clips, warnings = process_video(source, work_dir, out_dir, opts, progress)
+            result = process_video(source, work_dir, out_dir, opts, progress)
 
             db.query(Clip).filter(Clip.job_id == job.id).delete()
-            for c in clips:
+            for c in result.clips:
                 key = f"outputs/{job.id}/clip_{c.index:02d}.mp4"
                 storage.save(key, c.path)
                 h = c.highlight
@@ -47,7 +47,8 @@ def run_job(job_id: str) -> None:
                     layout=c.layout, sfx=",".join(s.effect for s in h.sfx), output_key=key,
                 ))
             shutil.rmtree(out_dir, ignore_errors=True)
-            job.warnings = "\n".join(warnings) or None
+            job.warnings = "\n".join(result.warnings) or None
+            job.llm_used = result.llm_used
             job.status, job.progress, job.error = "done", 100, None
             db.commit()
         except Exception as exc:  # noqa: BLE001

@@ -1,5 +1,5 @@
 """
-Offline picker (LLM_MODE=heuristic, or automatic fallback when the LLM fails).
+Built-in picker (llm=builtin, or automatic fallback when the chosen AI fails).
 Scores sentence-aligned windows by loudness spikes (laughter, applause,
 shouting), speaking pace and exclamations/questions.
 """

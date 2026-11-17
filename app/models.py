@@ -2,7 +2,7 @@ import time
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, declarative_base, mapped_column, relationship, sessionmaker
 
@@ -34,6 +34,8 @@ class Job(Base):
     max_clips: Mapped[int] = mapped_column(Integer, default=5)
     clip_seconds: Mapped[int] = mapped_column(Integer, default=30)
     language: Mapped[str | None] = mapped_column(String, nullable=True)  # None = auto-detect
+    llm: Mapped[str | None] = mapped_column(String, nullable=True)  # requested picker; None = default
+    llm_used: Mapped[str | None] = mapped_column(String, nullable=True)  # what actually picked the clips
 
     # state: queued -> downloading -> analysing -> transcribing -> finding_highlights -> rendering -> done | failed
     status: Mapped[str] = mapped_column(String, default="queued")
@@ -75,8 +77,22 @@ def init_db(retries: int = 30) -> None:
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
             Base.metadata.create_all(engine)
+            _add_missing_columns()
             return
         except OperationalError:
             if attempt == retries - 1:
                 raise
             time.sleep(1)
+
+
+def _add_missing_columns() -> None:
+    """Tiny forward-only migration: new nullable model columns get added to existing tables,
+    so upgrading never needs a database wipe."""
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            existing = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing and column.nullable:
+                    kind = column.type.compile(engine.dialect)
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {kind}'))

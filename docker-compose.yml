@@ -7,6 +7,9 @@ x-app: &app
   volumes:
     - ./storage:/app/storage
     - models:/models  # whisper model downloads once, survives rebuilds
+    # Codex login (ChatGPT subscription). The whole folder is mounted, not just auth.json, so
+    # token refreshes write back correctly. Point CODEX_DIR elsewhere (or remove) if unused.
+    - ${CODEX_DIR:-~/.codex}:/root/.codex
   depends_on:
     postgres:
       condition: service_healthy

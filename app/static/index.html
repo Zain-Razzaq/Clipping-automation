@@ -17,6 +17,14 @@
     </header>
 
     <form id="form" class="grid gap-4 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 md:grid-cols-2">
+      <div class="md:col-span-2 rounded-xl border border-neutral-800 bg-neutral-950/60 p-4">
+        <div class="mb-3 flex items-center justify-between">
+          <span class="text-xs uppercase tracking-widest text-neutral-400">AI that picks the clips</span>
+          <button type="button" id="refresh-ai" class="text-xs text-neutral-500 hover:text-yellow-300">Re-check</button>
+        </div>
+        <div id="ai-list" class="grid gap-2 sm:grid-cols-3 text-sm"><span class="text-neutral-500">Checking connections…</span></div>
+        <div id="ai-choice" class="mt-3"></div>
+      </div>
       <label class="md:col-span-2 block">
         <span class="text-xs uppercase tracking-widest text-neutral-400">Video link (YouTube, etc.)</span>
         <input name="source_url" placeholder="https://..." class="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 outline-none focus:border-yellow-300" />
@@ -79,15 +87,51 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
-    fetch('/options').then(r => r.json()).then(o => {
+    let llmNames = {};
+
+    async function loadOptions(refresh = false) {
+      const o = await (await fetch('/options' + (refresh ? '?refresh=true' : ''))).json();
       $('style').innerHTML = o.caption_styles.map(s => `<option ${s === o.defaults.caption_style ? 'selected' : ''}>${s}</option>`).join('');
-    });
+      renderAI(o.llms, o.defaults.llm);
+    }
+
+    function renderAI(llms, def) {
+      llmNames = Object.fromEntries(llms.map(p => [p.id, p.name]));
+      const ais = llms.filter(p => p.is_ai);
+      $('ai-list').innerHTML = ais.map(p => `
+        <div class="rounded-lg border ${p.connected ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-neutral-800'} px-3 py-2">
+          <div class="flex items-center gap-2 font-semibold">
+            <span class="h-2 w-2 rounded-full ${p.connected ? 'bg-emerald-400' : 'bg-neutral-600'}"></span>${p.name}
+            <span class="ml-auto text-[10px] uppercase tracking-widest ${p.connected ? 'text-emerald-300' : 'text-neutral-500'}">${p.connected ? 'connected' : 'off'}</span>
+          </div>
+          <p class="mt-1 text-xs text-neutral-400">${p.detail}</p>
+        </div>`).join('');
+
+      const usable = llms.filter(p => p.connected);  // connected AIs + built-in (always last)
+      const usableAI = usable.filter(p => p.is_ai);
+      if (usableAI.length >= 2) {
+        $('ai-choice').innerHTML = `
+          <select name="llm" class="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm">
+            ${usable.map(p => `<option value="${p.id}" ${p.id === def ? 'selected' : ''}>${p.name}: ${p.detail}</option>`).join('')}
+          </select>`;
+      } else if (usableAI.length === 1) {
+        $('ai-choice').innerHTML = `<input type="hidden" name="llm" value="${usableAI[0].id}" />
+          <p class="text-xs text-emerald-300">Clips will be picked by <b>${usableAI[0].name}</b>.</p>`;
+      } else {
+        $('ai-choice').innerHTML = `<input type="hidden" name="llm" value="builtin" />
+          <p class="text-xs text-amber-300">No AI connected. Using the built-in picker (loud, fast, punchy moments).</p>`;
+      }
+    }
+
+    loadOptions();
+    $('refresh-ai').addEventListener('click', () => loadOptions(true));
 
     $('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target, data = new FormData(f);
       ['captions', 'hook_title', 'sfx', 'music'].forEach(k => data.set(k, f[k].checked));
       if (!f.file.files.length) data.delete('file');
+      if (!data.get('language')) data.delete('language');
       $('go').disabled = true; $('clips').innerHTML = ''; $('msg').textContent = '';
       $('status').classList.remove('hidden');
       const res = await fetch('/jobs', { method: 'POST', body: data });
@@ -103,6 +147,7 @@
       $('bar').style.width = job.progress + '%';
       if (job.status === 'failed') { $('msg').textContent = job.error; $('go').disabled = false; return; }
       if (job.status === 'done') {
+        $('stage').textContent = `done · picked by ${llmNames[job.llm_used] ?? job.llm_used}`;
         if (job.warnings) { $('msg').classList.replace('text-red-400', 'text-amber-300'); $('msg').textContent = job.warnings; }
         return showClips(id);
       }

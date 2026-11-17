@@ -14,12 +14,15 @@ class Settings(BaseSettings):
     storage_backend: str = "local"
     storage_path: str = str(PROJECT_ROOT / "storage")
 
-    # --- highlight detection ---
-    # subscription_cli: `claude -p` on your Claude Pro/Max login (CLAUDE_CODE_OAUTH_TOKEN in Docker)
-    # api_key: Anthropic API with ANTHROPIC_API_KEY
-    # heuristic: no LLM; picks loud/dense moments (offline fallback)
-    llm_mode: str = "subscription_cli"
+    # --- highlight detection: which AI picks the clips ---
+    # Connected AIs are detected automatically and shown on the page; the user picks one per job.
+    #   claude        -> `claude -p` on your Claude subscription (Docker: CLAUDE_CODE_OAUTH_TOKEN)
+    #   codex         -> `codex exec` on your ChatGPT subscription (Docker: mounts ~/.codex)
+    #   anthropic_api -> Anthropic API (ANTHROPIC_API_KEY)
+    #   builtin       -> no AI; loud / fast / punchy moments (always available, also the fallback)
+    default_llm: str = "auto"  # auto = first connected of claude, codex, anthropic_api, builtin
     claude_model: str = ""  # e.g. "sonnet" / "opus"; empty = CLI default
+    codex_model: str = ""  # e.g. "gpt-5.6-sol"; empty = first model your Codex account offers
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-5"
     llm_timeout_seconds: int = 420

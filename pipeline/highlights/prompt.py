@@ -5,11 +5,13 @@ from pipeline.transcribe import TranscriptResult
 
 SCHEMA = {
     "type": "object",
+    "additionalProperties": False,
     "properties": {
         "clips": {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "properties": {
                     "start": {"type": "number"},
                     "end": {"type": "number"},
@@ -22,6 +24,7 @@ SCHEMA = {
                         "type": "array",
                         "items": {
                             "type": "object",
+                            "additionalProperties": False,
                             "properties": {
                                 "at": {"type": "number"},
                                 "effect": {"type": "string", "enum": EFFECTS},

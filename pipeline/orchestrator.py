@@ -15,7 +15,7 @@ from typing import Callable
 from app.config import settings
 from pipeline import audio_analysis, media, transcribe
 from pipeline.captions import build_ass, get_style
-from pipeline.highlights import Highlight, find_highlights
+from pipeline.highlights import Highlight, find_highlights, resolve
 from pipeline.layout import choose_layout
 from pipeline.render import pick_music, render_clip
 from pipeline.sfx import plan_sfx
@@ -35,6 +35,7 @@ class ClipOptions:
     clip_seconds: int = field(default_factory=lambda: settings.clip_duration_seconds)
     only: int | None = None  # render just this clip number (1-based); for previews
     language: str | None = None  # spoken language ("en", "ur", ...); None = auto-detect
+    llm: str | None = None  # claude | codex | anthropic_api | builtin; None = default connected one
 
 
 @dataclass
@@ -45,8 +46,15 @@ class RenderedClip:
     layout: str
 
 
+@dataclass
+class ProcessResult:
+    clips: list[RenderedClip]
+    warnings: list[str]
+    llm_used: str  # the picker that actually chose the clips (after any fallback)
+
+
 def process_video(source: str, work_dir: str, out_dir: str, opts: ClipOptions,
-                  progress: ProgressFn | None = None) -> tuple[list[RenderedClip], list[str]]:
+                  progress: ProgressFn | None = None) -> ProcessResult:
     report = progress or (lambda stage, pct: None)
     warnings: list[str] = []
     os.makedirs(work_dir, exist_ok=True)
@@ -75,7 +83,7 @@ def process_video(source: str, work_dir: str, out_dir: str, opts: ClipOptions,
     energy = audio_analysis.loudness_curve(audio_path) if info.has_audio else None
 
     report("finding_highlights", 35)
-    highlights = _cached_highlights(work_dir, transcript, energy, opts, warnings)
+    highlights, llm_used = _cached_highlights(work_dir, transcript, energy, opts, warnings)
     if not highlights:
         raise RuntimeError("No usable highlights found in this video.")
 
@@ -88,20 +96,23 @@ def process_video(source: str, work_dir: str, out_dir: str, opts: ClipOptions,
         rendered.append(_render_one(i, h, source, info, transcript, style, opts, work_dir, out_dir))
 
     report("done", 100)
-    return rendered, warnings
+    return ProcessResult(rendered, warnings, llm_used)
 
 
-def _cached_highlights(work_dir, transcript, energy, opts: ClipOptions, warnings) -> list[Highlight]:
-    key = f"highlights_{settings.llm_mode}_{opts.max_clips}x{opts.clip_seconds}.json"
-    path = os.path.join(work_dir, key)
+def _cached_highlights(work_dir, transcript, energy, opts: ClipOptions,
+                       warnings) -> tuple[list[Highlight], str]:
+    provider, warning = resolve(opts.llm)
+    if warning:
+        warnings.append(warning)
+    path = os.path.join(work_dir, f"highlights_{provider}_{opts.max_clips}x{opts.clip_seconds}.json")
     if os.path.exists(path):
         with open(path) as f:
-            return [Highlight.from_dict(d) for d in json.load(f)]
-    found = find_highlights(transcript, energy, opts.max_clips, opts.clip_seconds, warnings)
-    if not any("failed" in w for w in warnings):  # never cache a fallback result
+            return [Highlight.from_dict(d) for d in json.load(f)], provider
+    found, used = find_highlights(transcript, energy, opts.max_clips, opts.clip_seconds, provider, warnings)
+    if used == provider:  # never cache a fallback result under the AI's name
         with open(path, "w") as f:
             json.dump([h.to_dict() for h in found], f, indent=2)
-    return found
+    return found, used
 
 
 def _render_one(i, h: Highlight, source, info, transcript, style, opts: ClipOptions,

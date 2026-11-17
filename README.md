@@ -3,7 +3,7 @@
 Long video in → short, captioned, punchy vertical clips out.
 
 1. **Transcribe** with word-level timing (faster-whisper, local, free)
-2. **Find the moments**: Claude reads the transcript plus *loud moments* (laughter, applause,
+2. **Find the moments**: an AI reads the transcript plus *loud moments* (laughter, applause,
    shouting) and picks the best self-contained 20–55 s clips. Each one gets a hook title, punch words
    and sound-effect cues.
 3. **Snap** every clip to real word boundaries (no cut-off words), drop overlaps, keep the best N
@@ -14,6 +14,22 @@ Long video in → short, captioned, punchy vertical clips out.
 6. **Audio**: voice cleanup (high-pass, compression), loudness to -14 LUFS (the Shorts/Reels/TikTok
    target), timed **SFX**, optional music bed that ducks under the voice
 7. All of it in **one ffmpeg pass** per clip: one high-quality encode, no generation loss
+
+## AI that picks the clips
+
+The page shows every AI and whether it's connected (checked live, no tokens spent). With more than
+one connected, the user picks per job; with none, the built-in picker is used. If the chosen AI
+fails mid-job, the built-in picker takes over and the job shows a warning.
+
+| AI | Uses | Connect it |
+|---|---|---|
+| Claude | your Claude subscription (`claude -p`) | `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` in `.env` |
+| Codex | your ChatGPT subscription (`codex exec`) | `codex login` on your Mac; compose mounts `~/.codex` |
+| Claude API | pay-per-use API key | `ANTHROPIC_API_KEY` in `.env` |
+| Built-in | no AI: loudness + pace + punctuation | always on |
+
+Models: `CLAUDE_MODEL` (e.g. `opus`), `CODEX_MODEL` (empty = the models Codex lists for your plan,
+tried in order), `ANTHROPIC_MODEL`. `DEFAULT_LLM` sets the pre-selected one (`auto` = first connected).
 
 ## Caption styles
 
@@ -30,7 +46,8 @@ Long video in → short, captioned, punchy vertical clips out.
 ### Docker (the deployable way)
 ```bash
 cp .env.example .env
-claude setup-token          # once, on your Mac. Paste the token into CLAUDE_CODE_OAUTH_TOKEN in .env
+claude setup-token          # Claude: paste the token into CLAUDE_CODE_OAUTH_TOKEN in .env
+codex login                 # Codex: ChatGPT login, picked up automatically
 docker compose up -d --build
 open http://localhost:8000  # web UI; API docs at /docs
 ```
@@ -76,6 +93,6 @@ assets/     fonts (OFL/Apache), sfx library, music/ (drop royalty-free tracks he
 | Change | What to touch |
 |---|---|
 | Railway / any host | same image, 2 services (`ROLE=api`, `ROLE=worker`) + managed Postgres & Redis; set `DATABASE_URL`, `REDIS_URL` |
-| Unattended cloud | `LLM_MODE=api_key` + `ANTHROPIC_API_KEY` (or keep `CLAUDE_CODE_OAUTH_TOKEN`) |
+| Unattended cloud | `ANTHROPIC_API_KEY` (Claude API), or keep `CLAUDE_CODE_OAUTH_TOKEN` / a Codex login |
 | Local disk → S3/R2 | add `storage/s3.py`, set `STORAGE_BACKEND` |
 | Hosted transcription | implement `hosted` branch in `pipeline/transcribe.py` |
