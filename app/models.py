@@ -36,6 +36,7 @@ class Job(Base):
     language: Mapped[str | None] = mapped_column(String, nullable=True)  # None = auto-detect
     llm: Mapped[str | None] = mapped_column(String, nullable=True)  # requested picker; None = default
     llm_used: Mapped[str | None] = mapped_column(String, nullable=True)  # what actually picked the clips
+    api_key_required: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)  # never store the key
 
     # state: queued -> downloading -> analysing -> transcribing -> finding_highlights -> rendering -> done | failed
     status: Mapped[str] = mapped_column(String, default="queued")

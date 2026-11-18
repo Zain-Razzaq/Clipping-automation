@@ -12,7 +12,7 @@ __all__ = ["find_highlights", "Highlight", "SfxCue", "list_providers", "resolve"
 
 
 def find_highlights(transcript: TranscriptResult, energy: EnergyCurve | None, max_clips: int,
-                    target: int, provider: str, warnings: list[str]) -> tuple[list[Highlight], str]:
+                    target: int, provider: str, warnings: list[str], api_key: str | None = None) -> tuple[list[Highlight], str]:
     """Returns (clips, provider actually used)."""
     raw: list[Highlight] = []
     used = "builtin"
@@ -24,11 +24,13 @@ def find_highlights(transcript: TranscriptResult, energy: EnergyCurve | None, ma
                 provider,
                 build_instructions(transcript.duration, max_clips, target, min_len, max_len),
                 build_transcript_payload(transcript, energy),
+                api_key=api_key,
             )
             raw = [Highlight.from_dict(c) for c in data.get("clips", [])]
             used = provider
         except Exception as exc:  # noqa: BLE001 - never lose the job over the picker
-            warnings.append(f"{provider} failed, used the built-in picker instead: {exc}")
+            message = str(exc).replace(api_key, "[redacted]") if api_key else str(exc)
+            warnings.append(f"{provider} failed, used the built-in picker instead: {message}")
 
     if not raw:
         raw = heuristic_highlights(transcript, energy, target, max_clips)

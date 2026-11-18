@@ -7,8 +7,10 @@ Long video in → short, captioned, punchy vertical clips out.
    shouting) and picks the best self-contained 20–55 s clips. Each one gets a hook title, punch words
    and sound-effect cues.
 3. **Snap** every clip to real word boundaries (no cut-off words), drop overlaps, keep the best N
-4. **Reframe** to 9:16 with **speaker tracking**: the virtual camera follows the face and glides to
-   re-centre. Falls back to a full-frame + blurred background layout when there's no face.
+4. **Reframe** to 9:16 with **speaker tracking**. In auto mode, a persistent small
+   streamer camera at the side/corner is enlarged as an inset below the full game/screen,
+   keeping the hook and captions clear. Otherwise the virtual camera follows the face
+   and glides to re-centre; falls back to full-frame + blur when no face is visible.
 5. **Animated captions** (word-by-word pop, colour highlights, punch-word colours, karaoke sweep, …)
    plus a **hook title** that pops in at the top
 6. **Audio**: voice cleanup (high-pass, compression), loudness to -14 LUFS (the Shorts/Reels/TikTok
@@ -21,11 +23,24 @@ The page shows every AI and whether it's connected (checked live, no tokens spen
 one connected, the user picks per job; with none, the built-in picker is used. If the chosen AI
 fails mid-job, the built-in picker takes over and the job shows a warning.
 
+**End-user Claude connection:** Click **Connect your Claude API key** on the page, get a key
+from [Claude Console](https://platform.claude.com/settings/keys), and paste it into the
+password field. Verification lists models without generating text. The key stays only in the
+current browser tab and is sent with the selected Claude API job over HTTPS (localhost HTTP is
+allowed for local development). The API holds it in a job-specific Redis entry for up to 24 h,
+removes it when the worker starts, and never writes it to PostgreSQL or the transcript cache.
+A Claude.ai Pro/Max subscription is **not** an app login or API key; Anthropic requires
+third-party applications to use Console API keys or linked billing. The `claude` CLI option
+below is for a local operator's own setup, not a connection flow for end users.
+**Do not expose this app publicly yet:** it has no app-level user accounts,
+so jobs and operator-connected pickers are shared. Add authentication and HTTPS before
+multi-user deployment.
+
 | AI | Uses | Connect it |
 |---|---|---|
-| Claude | your Claude subscription (`claude -p`) | `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` in `.env` |
+| Claude CLI | local operator's own Claude Code (`claude -p`), **not for end-user sign-in** | local-only `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` in `.env` |
 | Codex | your ChatGPT subscription (`codex exec`) | `codex login` on your Mac; compose mounts `~/.codex` |
-| Claude API | pay-per-use API key | `ANTHROPIC_API_KEY` in `.env` |
+| Claude API | end user's own pay-as-you-go Console key | **Connect your Claude API key** on the page (or `ANTHROPIC_API_KEY` for operator use) |
 | Built-in | no AI: loudness + pace + punctuation | always on |
 
 Models: `CLAUDE_MODEL` (e.g. `opus`), `CODEX_MODEL` (empty = the models Codex lists for your plan,
@@ -40,6 +55,10 @@ tried in order), `ANTHROPIC_MODEL`. `DEFAULT_LLM` sets the pre-selected one (`au
 | `neon` | Anton, tall condensed type, neon glow on the spoken word |
 | `karaoke` | Poppins Black, colour sweeps across each word with the voice |
 | `minimal` | Poppins, calm sentence-case subtitles for serious content |
+| `cinematic` | Bebas Neue, tall film-title type with restrained gold highlights |
+| `editorial` | DM Serif Display, warm sentence-case storytelling type |
+| `marker` | Permanent Marker, hand-drawn lettering with pink/cyan pops |
+| `terminal` | Space Mono Bold, green glowing tech/gaming captions |
 
 ## Run it
 
@@ -48,9 +67,12 @@ tried in order), `ANTHROPIC_MODEL`. `DEFAULT_LLM` sets the pre-selected one (`au
 cp .env.example .env
 claude setup-token          # Claude: paste the token into CLAUDE_CODE_OAUTH_TOKEN in .env
 codex login                 # Codex: ChatGPT login, picked up automatically
-docker compose up -d --build
+docker compose up -d --build --force-recreate  # rebuild API + worker from current source
 open http://localhost:8000  # web UI; API docs at /docs
 ```
+The Python code is baked into the image (not live-mounted). After any code change, run
+`docker compose up -d --build --force-recreate` again; plain `docker compose up -d`
+may keep the previous code in both the API and worker containers.
 
 ### Straight on your Mac (fastest for trying styles)
 ```bash

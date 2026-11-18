@@ -5,6 +5,7 @@ from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.models import init_db
@@ -23,6 +24,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Viral Clipper", lifespan=lifespan)
 app.include_router(jobs.router)
+app.mount("/fonts", StaticFiles(directory=settings.fonts_dir), name="fonts")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.get("/health")

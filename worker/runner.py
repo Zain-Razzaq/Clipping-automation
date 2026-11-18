@@ -8,7 +8,7 @@ from pipeline.orchestrator import ClipOptions, process_video
 from storage.base import get_storage
 
 
-def run_job(job_id: str) -> None:
+def run_job(job_id: str, api_key: str | None = None) -> None:
     storage = get_storage()
     with SessionLocal() as db:
         job = db.get(Job, job_id)
@@ -20,6 +20,8 @@ def run_job(job_id: str) -> None:
             db.commit()
 
         try:
+            if job.api_key_required and not api_key:
+                raise RuntimeError("Claude API key expired before this job started; submit it again")
             work_dir = storage.path_for(f"work/{job.id}/.keep").rsplit("/", 1)[0]
             out_dir = os.path.join(work_dir, "out")
 
@@ -33,6 +35,7 @@ def run_job(job_id: str) -> None:
                 captions=job.want_captions, caption_style=job.caption_style, hook_title=job.hook_title,
                 sfx=job.want_sfx, music=job.want_music, layout=job.layout,
                 max_clips=job.max_clips, clip_seconds=job.clip_seconds, language=job.language, llm=job.llm,
+                api_key=api_key,
             )
             result = process_video(source, work_dir, out_dir, opts, progress)
 
@@ -53,9 +56,10 @@ def run_job(job_id: str) -> None:
             db.commit()
         except Exception as exc:  # noqa: BLE001
             db.rollback()
-            job.status, job.error = "failed", str(exc)[:2000]
+            job.status = "failed"
+            job.error = (str(exc).replace(api_key, "[redacted]") if api_key else str(exc))[:2000]
             db.commit()
-            raise
+            raise RuntimeError(job.error) from None
 
 
 def _download(url: str, work_dir: str) -> str:

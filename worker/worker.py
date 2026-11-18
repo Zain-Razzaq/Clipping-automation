@@ -2,6 +2,7 @@ import asyncio
 
 from arq.connections import RedisSettings
 
+from app.claude_keys import redis_key
 from app.config import settings
 from app.models import init_db
 from worker.runner import run_job
@@ -10,7 +11,11 @@ from worker.runner import run_job
 async def process_job(ctx, job_id: str) -> None:
     # The pipeline is CPU-heavy blocking code: run it off the event loop so the
     # worker keeps heart-beating to Redis while a long video renders.
-    await asyncio.to_thread(run_job, job_id)
+    key_name = redis_key(job_id)
+    api_key = await ctx["redis"].get(key_name)
+    if api_key:
+        await ctx["redis"].delete(key_name)  # never retain after the worker claims the job
+    await asyncio.to_thread(run_job, job_id, api_key.decode() if api_key else None)
 
 
 async def startup(ctx) -> None:

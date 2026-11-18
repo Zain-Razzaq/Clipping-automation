@@ -3,12 +3,16 @@ import re
 import shutil
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from app.claude_keys import KEY_TTL_SECONDS, redis_key, require_secure_transport, verify_api_key
 
 from app.config import settings
 from app.models import Clip, Job, SessionLocal
 from app.schemas import ClipOut, JobCreateResponse, JobOut
 from pipeline.captions import STYLES
+from pipeline.captions.styles import style_previews
 from pipeline.highlights.providers import connected_ids, default_provider, list_providers
 from storage.base import get_storage
 
@@ -16,10 +20,22 @@ router = APIRouter(tags=["jobs"])
 LAYOUTS = {"auto", "crop", "blur"}
 
 
+class ClaudeKeyRequest(BaseModel):
+    api_key: str
+
+
+@router.post("/claude/verify")
+def verify_claude(body: ClaudeKeyRequest, request: Request):
+    require_secure_transport(request)
+    verify_api_key(body.api_key.strip())
+    return JSONResponse({"connected": True}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/options")
 def options(refresh: bool = False):
     providers = list_providers(refresh=refresh)
-    return {"caption_styles": sorted(STYLES), "layouts": sorted(LAYOUTS),
+    return {"caption_styles": sorted(STYLES), "style_previews": style_previews(),
+            "layouts": sorted(LAYOUTS),
             "llms": [p.to_dict() for p in providers],
             "defaults": {"caption_style": settings.caption_style, "layout": settings.layout,
                          "max_clips": settings.max_clips_per_job, "clip_seconds": settings.clip_duration_seconds,
@@ -41,7 +57,15 @@ async def create_job(
     clip_seconds: int = Form(settings.clip_duration_seconds),
     language: str | None = Form(None),
     llm: str | None = Form(None),
+    anthropic_api_key: str | None = Form(None),
 ):
+    key = (anthropic_api_key or "").strip()
+    if key:
+        require_secure_transport(request)
+        if llm not in (None, "anthropic_api"):
+            raise HTTPException(400, "Select Claude API to use your own key")
+        verify_api_key(key)
+        llm = "anthropic_api"
     has_file = file is not None and bool(file.filename)
     if not source_url and not has_file:
         raise HTTPException(400, "Provide a source_url or upload a file")
@@ -50,7 +74,7 @@ async def create_job(
     if layout not in LAYOUTS:
         raise HTTPException(400, f"layout must be one of {sorted(LAYOUTS)}")
     llm = llm or None
-    if llm and llm not in connected_ids():
+    if llm and llm not in connected_ids() and not (llm == "anthropic_api" and key):
         raise HTTPException(400, f"llm '{llm}' is not connected. Connected: {connected_ids()}")
 
     job = Job(
@@ -58,20 +82,28 @@ async def create_job(
         hook_title=hook_title, want_sfx=sfx, want_music=music, layout=layout,
         max_clips=max(1, min(max_clips, 15)), clip_seconds=max(10, min(clip_seconds, 90)),
         language=(language or "").strip().lower()[:5] or None, llm=llm,
+        api_key_required=bool(key),
     )
     with SessionLocal() as db:
         db.add(job)
         db.commit()
         if file is not None and file.filename:
             safe = re.sub(r"[^A-Za-z0-9._-]", "_", file.filename)[-80:]
-            key = f"uploads/{job.id}/{safe}"
-            dest = get_storage().path_for(key)
+            storage_key = f"uploads/{job.id}/{safe}"
+            dest = get_storage().path_for(storage_key)
             with open(dest, "wb") as out:
                 shutil.copyfileobj(file.file, out, length=8 * 1024 * 1024)
-            job.source_key = key
+            job.source_key = storage_key
             db.commit()
 
-    await request.app.state.arq.enqueue_job("process_job", job.id)
+    if key:
+        await request.app.state.arq.set(redis_key(job.id), key, ex=KEY_TTL_SECONDS)
+    try:
+        await request.app.state.arq.enqueue_job("process_job", job.id)
+    except Exception:
+        if key:
+            await request.app.state.arq.delete(redis_key(job.id))
+        raise
     return JobCreateResponse(job_id=job.id, status=job.status)
 
 

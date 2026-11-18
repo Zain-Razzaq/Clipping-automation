@@ -1,14 +1,16 @@
 """
 16:9 (or 4:3) -> 9:16 framing.
 
-auto  : track the speaker's face. The virtual camera holds still while the face
-        stays near centre and glides (0.5 s) to re-centre when they move. Falls
-        back to 'blur' when no face is visible (screen recordings, b-roll, slides).
+auto  : keep a persistent small side/corner streamer webcam as a separate inset
+        while retaining the whole game/screen; otherwise track the speaker's face.
+        The virtual camera glides (0.5 s) to re-centre. Falls back to 'blur'
+        when no face is visible (screen recordings, b-roll, slides).
 crop  : same tracking; centre crop if no face.
 blur  : whole frame kept, sharp, over a blurred zoomed copy of itself.
 Already-vertical sources are simply scaled to fill.
 """
 from dataclasses import dataclass
+from statistics import median
 
 from pipeline.media import MediaInfo
 
@@ -37,8 +39,14 @@ def choose_layout(source: str, start: float, end: float, info: MediaInfo, mode: 
     if mode == "blur":
         return _blur(info)
 
+    faces = _detect_face_boxes(source, start, end, info)
+    if mode == "auto":
+        webcam = select_webcam_region(faces, info)
+        if webcam is not None:
+            return _webcam(info, webcam)
+
     crop_w = int(info.height * 9 / 16) // 2 * 2
-    keyframes = _track_faces(source, start, end, info, crop_w)
+    keyframes = _track_faces(source, start, end, info, crop_w, faces)
     if keyframes is None:
         if mode == "crop":
             return _crop(crop_w, [(0.0, (info.width - crop_w) / 2)])
@@ -69,9 +77,74 @@ def _blur(info: MediaInfo) -> Layout:
     return Layout("blur", graph, caption_y=min(top + fg_h + 200, 1620), hook_y=max(top - 200, 160))
 
 
+def select_webcam_region(frames: list[list[tuple[int, int, int, int]]],
+                         info: MediaInfo) -> tuple[int, int, int, int] | None:
+    """Find a small, persistent side or corner face; return a fixed source crop."""
+    if len(frames) < 4:
+        return None
+    positions: dict[str, list[tuple[int, int, int, int]]] = {
+        "tl": [], "tr": [], "ml": [], "mr": [], "bl": [], "br": [],
+    }
+    for faces in frames:
+        candidates: dict[str, tuple[int, int, int, int]] = {}
+        for face in faces:
+            x, y, w, h = face
+            cx, cy = x + w / 2, y + h / 2
+            if w > info.width * 0.16 or h > info.height * 0.24:
+                continue
+            side = "l" if cx < info.width * 0.24 else "r" if cx > info.width * 0.76 else ""
+            row = "t" if cy < info.height * 0.26 else "b" if cy > info.height * 0.74 else "m"
+            if side:
+                key = row + side
+                if key not in candidates or w * h > candidates[key][2] * candidates[key][3]:
+                    candidates[key] = face
+        for key, face in candidates.items():
+            positions[key].append(face)
+
+    for matches in sorted(positions.values(), key=len, reverse=True):
+        if len(matches) < max(4, len(frames) * 0.6):
+            continue
+        centres_x = [x + w / 2 for x, _, w, _ in matches]
+        centres_y = [y + h / 2 for _, y, _, h in matches]
+        cx, cy = median(centres_x), median(centres_y)
+        stable = [face for face, fx, fy in zip(matches, centres_x, centres_y)
+                  if abs(fx - cx) < info.width * 0.07 and abs(fy - cy) < info.height * 0.09]
+        if len(stable) < max(4, len(frames) * 0.6):
+            continue
+        face_w = median([f[2] for f in stable])
+        crop_w = min(int(face_w * 3.7), int(info.width * 0.38)) // 2 * 2
+        crop_h = int(crop_w * 9 / 16) // 2 * 2
+        crop_w = max(crop_w, 2)
+        crop_h = max(crop_h, 2)
+        x = min(max(int(cx - crop_w / 2), 0), info.width - crop_w)
+        y = min(max(int(cy - crop_h / 2), 0), info.height - crop_h)
+        return x // 2 * 2, y // 2 * 2, crop_w, crop_h
+    return None
+
+
+def _webcam(info: MediaInfo, region: tuple[int, int, int, int]) -> Layout:
+    """Show the whole game/screen above a separate, readable webcam inset."""
+    x, y, w, h = region
+    main_h = round(OUT_W * info.height / info.width / 2) * 2
+    main_y = 410
+    graph = (
+        "[0:v]split=3[bgs][fgs][cams];"
+        f"[bgs]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+        f"gblur=sigma=10,scale={OUT_W}:{OUT_H},eq=brightness=-0.12[bg];"
+        f"[fgs]scale={OUT_W}:{main_h}:flags=lanczos[fg];"
+        f"[cams]crop={w}:{h}:{x}:{y},scale=560:314:flags=lanczos,setsar=1[cam];"
+        f"[bg][fg]overlay=0:{main_y}[main];"
+        "[main][cam]overlay=54:1130,setsar=1[vb]"
+    )
+    return Layout("webcam", graph, caption_y=1600, hook_y=170)
+
+
 def _track_faces(source: str, start: float, end: float, info: MediaInfo,
-                 crop_w: int) -> list[tuple[float, float]] | None:
-    xs_raw = _detect_face_centres(source, start, end, info)
+                 crop_w: int, faces: list[list[tuple[int, int, int, int]]] | None = None) -> list[tuple[float, float]] | None:
+    if faces is None:
+        faces = _detect_face_boxes(source, start, end, info)
+    xs_raw = [(_largest[0] + _largest[2] / 2) if (_largest := max(boxes, key=lambda f: f[2] * f[3], default=None)) else None
+              for boxes in faces]
     samples = [(i * SAMPLE_EVERY, x) for i, x in enumerate(xs_raw)]
 
     found = [x for _, x in samples if x is not None]
@@ -101,9 +174,9 @@ def _track_faces(source: str, start: float, end: float, info: MediaInfo,
     return keyframes
 
 
-def _detect_face_centres(source: str, start: float, end: float, info: MediaInfo) -> list[float | None]:
-    """ffmpeg decodes (any codec, incl. AV1) small grey frames in one sequential pass;
-    OpenCV only runs the face detector. Returns face centre x in SOURCE pixels per sample."""
+def _detect_face_boxes(source: str, start: float, end: float,
+                       info: MediaInfo) -> list[list[tuple[int, int, int, int]]]:
+    """Decode small grey frames in one pass and find face rectangles in source pixels."""
     import subprocess
 
     import cv2
@@ -122,21 +195,15 @@ def _detect_face_centres(source: str, start: float, end: float, info: MediaInfo)
 
     cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     scale = info.width / w
-    centres: list[float | None] = []
+    found: list[list[tuple[int, int, int, int]]] = []
     for k in range(len(proc.stdout) // frame_size):
         gray = np.frombuffer(proc.stdout, np.uint8, frame_size, k * frame_size).reshape(h, w)
-        x = _largest_face_x(cascade, cv2.equalizeHist(gray))
-        centres.append(x * scale if x is not None else None)
-    return centres
-
-
-def _largest_face_x(cascade, gray) -> float | None:
-    min_side = int(gray.shape[0] * 0.08)
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(min_side, min_side))
-    if len(faces) == 0:
-        return None
-    fx, _, fw, _ = max(faces, key=lambda f: f[2] * f[3])
-    return fx + fw / 2
+        faces = cascade.detectMultiScale(cv2.equalizeHist(gray), scaleFactor=1.1,
+                                         minNeighbors=6, minSize=(max(18, int(h * 0.045)),) * 2)
+        found.append([(round(float(face[0]) * scale), round(float(face[1]) * scale),
+                       round(float(face[2]) * scale), round(float(face[3]) * scale))
+                      for face in faces])
+    return found
 
 
 def _piecewise(keyframes: list[tuple[float, float]]) -> str:

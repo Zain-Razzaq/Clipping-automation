@@ -17,13 +17,14 @@ from pipeline.highlights.prompt import SCHEMA
 from pipeline.highlights.providers import codex_models
 
 
-def ask_llm(provider: str, instructions: str, transcript_payload: str) -> dict:
+def ask_llm(provider: str, instructions: str, transcript_payload: str,
+            api_key: str | None = None) -> dict:
     if provider == "claude":
         return _claude_cli(instructions, transcript_payload)
     if provider == "codex":
         return _codex_cli(instructions, transcript_payload)
     if provider == "anthropic_api":
-        return _anthropic_api(instructions, transcript_payload)
+        return _anthropic_api(instructions, transcript_payload, api_key=api_key)
     raise ValueError(f"{provider} is not an LLM provider")
 
 
@@ -98,10 +99,10 @@ def _codex_once(instructions: str, payload: str, model: str) -> dict:
             return _parse_json_text(f.read())
 
 
-def _anthropic_api(instructions: str, payload: str) -> dict:
+def _anthropic_api(instructions: str, payload: str, api_key: str | None = None) -> dict:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    client = anthropic.Anthropic(api_key=api_key or settings.anthropic_api_key)
     message = client.messages.create(
         model=settings.anthropic_model,
         max_tokens=4096,

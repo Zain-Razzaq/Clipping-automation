@@ -36,6 +36,7 @@ class ClipOptions:
     only: int | None = None  # render just this clip number (1-based); for previews
     language: str | None = None  # spoken language ("en", "ur", ...); None = auto-detect
     llm: str | None = None  # claude | codex | anthropic_api | builtin; None = default connected one
+    api_key: str | None = None  # per-job Console key, memory only; never saved in job/transcript
 
 
 @dataclass
@@ -101,14 +102,15 @@ def process_video(source: str, work_dir: str, out_dir: str, opts: ClipOptions,
 
 def _cached_highlights(work_dir, transcript, energy, opts: ClipOptions,
                        warnings) -> tuple[list[Highlight], str]:
-    provider, warning = resolve(opts.llm)
+    provider, warning = ("anthropic_api", None) if opts.llm == "anthropic_api" and opts.api_key else resolve(opts.llm)
     if warning:
         warnings.append(warning)
     path = os.path.join(work_dir, f"highlights_{provider}_{opts.max_clips}x{opts.clip_seconds}.json")
     if os.path.exists(path):
         with open(path) as f:
             return [Highlight.from_dict(d) for d in json.load(f)], provider
-    found, used = find_highlights(transcript, energy, opts.max_clips, opts.clip_seconds, provider, warnings)
+    found, used = find_highlights(transcript, energy, opts.max_clips, opts.clip_seconds, provider, warnings,
+                                  api_key=opts.api_key)
     if used == provider:  # never cache a fallback result under the AI's name
         with open(path, "w") as f:
             json.dump([h.to_dict() for h in found], f, indent=2)

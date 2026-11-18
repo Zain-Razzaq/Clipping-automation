@@ -60,7 +60,59 @@ STYLES: dict[str, CaptionStyle] = {
         name="minimal", font="Poppins ExtraBold", size=92, mode="fade", highlights=("#FFFFFF",),
         outline=5, shadow=7, shadow_alpha=0x40, uppercase=False, max_words=5, max_chars=24,
     ),
+    # Condensed title-card typography with a restrained gold word highlight.
+    "cinematic": CaptionStyle(
+        name="cinematic", font="Bebas Neue", size=176, text_color="#FFF5E8",
+        highlights=("#F9C45A",), emphasis_color="#FF8855", outline=4, shadow=7,
+        max_words=3, max_chars=16, pop_peak=110, pop_settle=104,
+    ),
+    # Warm, bookish serif for narrative and thoughtful clips.
+    "editorial": CaptionStyle(
+        name="editorial", font="DM Serif Display", size=118, text_color="#FFF7E6",
+        highlights=("#FFD184",), emphasis_color="#EFA07C", outline=4, shadow=7,
+        uppercase=False, max_words=4, max_chars=20, pop_peak=112, pop_settle=104,
+    ),
+    # Hand-drawn marker lettering with lively alternating tilt.
+    "marker": CaptionStyle(
+        name="marker", font="Permanent Marker", size=144, text_color="#FFF9ED",
+        highlights=("#FF779E", "#66EAFF"), emphasis_color="#FFF067", outline=9, shadow=5,
+        max_words=2, max_chars=12, reveal=True, tilt=2.5, pop_peak=126, pop_settle=110,
+    ),
+    # Monospaced glowing type for gaming, coding and tech clips.
+    "terminal": CaptionStyle(
+        name="terminal", font="Space Mono", size=114, text_color="#BBFFD5",
+        highlights=("#66FFB2",), emphasis_color="#FFE66B", outline=6, shadow=0,
+        max_words=3, max_chars=16, reveal=True, glow=True, pop_peak=114, pop_settle=105,
+    ),
 }
+
+
+FONT_FILES = {
+    "Montserrat Black": "Montserrat-Black.ttf",
+    "Luckiest Guy": "LuckiestGuy-Regular.ttf",
+    "Anton": "Anton-Regular.ttf",
+    "Poppins Black": "Poppins-Black.ttf",
+    "Poppins ExtraBold": "Poppins-ExtraBold.ttf",
+    "Bebas Neue": "BebasNeue-Regular.ttf",
+    "DM Serif Display": "DMSerifDisplay-Regular.ttf",
+    "Permanent Marker": "PermanentMarker-Regular.ttf",
+    "Space Mono": "SpaceMono-Bold.ttf",
+}
+
+
+def style_previews() -> dict[str, dict]:
+    """Public, non-secret display data derived from the actual render presets."""
+    return {
+        key: {
+            "font": style.font,
+            "font_url": "/fonts/" + FONT_FILES[style.font],
+            "highlight": style.highlights[0],
+            "size": style.size,
+            "mode": style.mode,
+            "uppercase": style.uppercase,
+        }
+        for key, style in STYLES.items()
+    }
 
 
 def get_style(name: str) -> CaptionStyle:
