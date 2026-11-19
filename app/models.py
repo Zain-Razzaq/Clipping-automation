@@ -30,6 +30,9 @@ class Job(Base):
     hook_title: Mapped[bool] = mapped_column(Boolean, default=True)
     want_sfx: Mapped[bool] = mapped_column(Boolean, default=True)
     want_music: Mapped[bool] = mapped_column(Boolean, default=False)
+    want_webcam: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    webcam_mode: Mapped[str | None] = mapped_column(String, nullable=True, default="floating")
+    webcam_position: Mapped[str | None] = mapped_column(String, nullable=True, default="top")
     layout: Mapped[str] = mapped_column(String, default="auto")
     max_clips: Mapped[int] = mapped_column(Integer, default=5)
     clip_seconds: Mapped[int] = mapped_column(Integer, default=30)
@@ -38,9 +41,14 @@ class Job(Base):
     llm_used: Mapped[str | None] = mapped_column(String, nullable=True)  # what actually picked the clips
     api_key_required: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)  # never store the key
 
-    # state: queued -> downloading -> analysing -> transcribing -> finding_highlights -> rendering -> done | failed
+    # state: queued -> downloading -> analysing -> transcribing -> finding_highlights -> rendering -> done | failed | cancelled
     status: Mapped[str] = mapped_column(String, default="queued")
+    cancel_requested: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     progress: Mapped[int] = mapped_column(Integer, default=0)
+    step_current: Mapped[float | None] = mapped_column(Float, nullable=True)
+    step_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    step_unit: Mapped[str | None] = mapped_column(String, nullable=True)
+    step_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     warnings: Mapped[str | None] = mapped_column(Text, nullable=True)
 

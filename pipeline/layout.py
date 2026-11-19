@@ -1,11 +1,10 @@
 """
 16:9 (or 4:3) -> 9:16 framing.
 
-auto  : keep a persistent small side/corner streamer webcam as a separate inset
-        while retaining the whole game/screen; otherwise track the speaker's face.
-        The virtual camera glides (0.5 s) to re-centre. Falls back to 'blur'
-        when no face is visible (screen recordings, b-roll, slides).
-crop  : same tracking; centre crop if no face.
+auto  : track the speaker's face, with a 0.5 s virtual-camera glide.
+        Falls back to 'blur' when no face is visible.
+crop  : same tracking; centre crop if no face. An optional source webcam
+        can be extracted into a separate inset only in this mode.
 blur  : whole frame kept, sharp, over a blurred zoomed copy of itself.
 Already-vertical sources are simply scaled to fill.
 """
@@ -13,6 +12,8 @@ from dataclasses import dataclass
 from statistics import median
 
 from pipeline.media import MediaInfo
+from pipeline.webcam_composition import compose_webcam
+from pipeline.webcam_detection import detect_webcam_region
 
 OUT_W, OUT_H = 1080, 1920
 SAMPLE_EVERY = 0.8  # seconds between face checks
@@ -28,7 +29,13 @@ class Layout:
     hook_y: int
 
 
-def choose_layout(source: str, start: float, end: float, info: MediaInfo, mode: str = "auto") -> Layout:
+def choose_layout(source: str, start: float, end: float, info: MediaInfo, mode: str = "auto",
+                  *, show_webcam: bool = False,
+                  webcam_region: tuple[int, int, int, int] | None = None,
+                  has_hook: bool = True, webcam_mode: str = "floating",
+                  webcam_position: str = "top") -> Layout:
+    if mode == "crop" and show_webcam and webcam_region:
+        return _webcam(info, webcam_region, has_hook, webcam_mode, webcam_position)
     if info.width / info.height <= 0.6:
         return Layout(
             "fit",
@@ -36,15 +43,15 @@ def choose_layout(source: str, start: float, end: float, info: MediaInfo, mode: 
             f"crop={OUT_W}:{OUT_H},setsar=1[vb]",
             caption_y=1300, hook_y=210,
         )
+    if mode == "crop" and show_webcam and not webcam_region:
+        # A side face may itself be the missed streamer; do not track it and
+        # accidentally make the webcam the main content.
+        crop_w = int(info.height * 9 / 16) // 2 * 2
+        return _crop(crop_w, [(0.0, (info.width - crop_w) / 2)])
     if mode == "blur":
         return _blur(info)
 
     faces = _detect_face_boxes(source, start, end, info)
-    if mode == "auto":
-        webcam = select_webcam_region(faces, info)
-        if webcam is not None:
-            return _webcam(info, webcam)
-
     crop_w = int(info.height * 9 / 16) // 2 * 2
     keyframes = _track_faces(source, start, end, info, crop_w, faces)
     if keyframes is None:
@@ -101,42 +108,29 @@ def select_webcam_region(frames: list[list[tuple[int, int, int, int]]],
         for key, face in candidates.items():
             positions[key].append(face)
 
+    threshold = max(4, round(len(frames) * .12))
     for matches in sorted(positions.values(), key=len, reverse=True):
-        if len(matches) < max(4, len(frames) * 0.6):
+        if len(matches) < threshold:
             continue
         centres_x = [x + w / 2 for x, _, w, _ in matches]
         centres_y = [y + h / 2 for _, y, _, h in matches]
         cx, cy = median(centres_x), median(centres_y)
         stable = [face for face, fx, fy in zip(matches, centres_x, centres_y)
                   if abs(fx - cx) < info.width * 0.07 and abs(fy - cy) < info.height * 0.09]
-        if len(stable) < max(4, len(frames) * 0.6):
+        if len(stable) < threshold:
             continue
         face_w = median([f[2] for f in stable])
-        crop_w = min(int(face_w * 3.7), int(info.width * 0.38)) // 2 * 2
-        crop_h = int(crop_w * 9 / 16) // 2 * 2
-        crop_w = max(crop_w, 2)
-        crop_h = max(crop_h, 2)
-        x = min(max(int(cx - crop_w / 2), 0), info.width - crop_w)
-        y = min(max(int(cy - crop_h / 2), 0), info.height - crop_h)
-        return x // 2 * 2, y // 2 * 2, crop_w, crop_h
+        crop_side = min(int(face_w * 3.5), int(info.width * 0.38), int(info.height * 0.62)) // 2 * 2
+        crop_side = max(crop_side, 2)
+        x = min(max(int(cx - crop_side / 2), 0), info.width - crop_side)
+        y = min(max(int(cy - crop_side / 2), 0), info.height - crop_side)
+        return x // 2 * 2, y // 2 * 2, crop_side, crop_side
     return None
 
 
-def _webcam(info: MediaInfo, region: tuple[int, int, int, int]) -> Layout:
-    """Show the whole game/screen above a separate, readable webcam inset."""
-    x, y, w, h = region
-    main_h = round(OUT_W * info.height / info.width / 2) * 2
-    main_y = 410
-    graph = (
-        "[0:v]split=3[bgs][fgs][cams];"
-        f"[bgs]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
-        f"gblur=sigma=10,scale={OUT_W}:{OUT_H},eq=brightness=-0.12[bg];"
-        f"[fgs]scale={OUT_W}:{main_h}:flags=lanczos[fg];"
-        f"[cams]crop={w}:{h}:{x}:{y},scale=560:314:flags=lanczos,setsar=1[cam];"
-        f"[bg][fg]overlay=0:{main_y}[main];"
-        "[main][cam]overlay=54:1130,setsar=1[vb]"
-    )
-    return Layout("webcam", graph, caption_y=1600, hook_y=170)
+def _webcam(info: MediaInfo, region: tuple[int, int, int, int], has_hook: bool = True,
+            mode: str = "floating", position: str = "top") -> Layout:
+    return Layout(*compose_webcam(info, region, has_hook, mode, position))
 
 
 def _track_faces(source: str, start: float, end: float, info: MediaInfo,

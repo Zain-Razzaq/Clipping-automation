@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" class="bg-neutral-950">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Job · Viral Clipper</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-neutral-950 text-neutral-100 font-sans antialiased">
+  <main class="mx-auto max-w-6xl px-5 py-8 sm:px-6 sm:py-10">
+    <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
+      <a href="/" class="text-2xl font-black tracking-tight">Viral <span class="text-yellow-300">Clipper</span></a>
+      <a href="/#jobs" class="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:border-yellow-300 hover:text-yellow-300">← All jobs</a>
+    </header>
+    <section id="job-detail" class="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 sm:p-7" aria-live="polite">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-semibold uppercase tracking-widest text-yellow-300">Job details</p>
+          <h1 id="job-source" class="mt-2 break-all text-xl font-bold sm:text-2xl">Loading job…</h1>
+          <p id="job-identity" class="mt-2 break-all text-xs text-neutral-500"></p>
+        </div>
+        <span id="job-status" class="rounded-full border border-neutral-700 px-3 py-1 text-xs font-bold uppercase tracking-wider text-neutral-300">Loading</span>
+      </div>
+      <div class="mt-6 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span id="job-stage" class="font-semibold text-neutral-200"></span>
+        <span id="job-percent" class="font-semibold tabular-nums text-yellow-300"></span>
+      </div>
+      <div class="mt-2 h-2 overflow-hidden rounded-full bg-neutral-800"><div id="job-bar" class="h-full w-0 rounded-full bg-yellow-300 transition-all duration-500"></div></div>
+      <p id="job-step" class="mt-3 text-sm text-neutral-400"></p>
+      <p id="job-overall" class="mt-1 text-xs text-neutral-500"></p>
+      <div id="job-message" class="mt-5 hidden whitespace-pre-line rounded-lg border p-4 text-sm" role="status"></div>
+      <button id="stop-job" type="button" class="mt-5 hidden rounded-lg border border-red-400/60 px-4 py-2 text-sm font-semibold text-red-300 hover:bg-red-400/10">Stop job</button>
+    </section>
+    <section class="mt-8" aria-labelledby="settings-heading">
+      <h2 id="settings-heading" class="mb-3 text-lg font-bold">Settings</h2>
+      <div id="job-settings" class="grid grid-cols-2 gap-3 lg:grid-cols-4"><p class="text-sm text-neutral-500">Loading…</p></div>
+    </section>
+    <section class="mt-10" aria-labelledby="videos-heading">
+      <div class="mb-4 flex items-baseline gap-2"><h2 id="videos-heading" class="text-xl font-bold">Clips</h2><span id="job-clips-count" class="text-sm text-neutral-500"></span></div>
+      <div id="job-videos" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"><p class="text-sm text-neutral-500">Loading clips…</p></div>
+    </section>
+  </main>
+  <script src="/static/progress.js" defer></script>
+  <script src="/static/job-ui.js" defer></script>
+  <script src="/static/job-detail.js" defer></script>
+</body>
+</html>

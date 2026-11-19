@@ -25,11 +25,17 @@ def main() -> None:
     p.add_argument("--no-hook", action="store_true")
     p.add_argument("--no-sfx", action="store_true")
     p.add_argument("--music", action="store_true")
+    p.add_argument("--webcam", action="store_true", help="extract the source webcam separately in crop framing")
+    p.add_argument("--webcam-mode", default="floating", choices=["floating", "split"])
+    p.add_argument("--webcam-position", default="top", choices=["top", "bottom"],
+                   help="streamer section position in split mode")
     p.add_argument("--only", type=int, default=None, help="render only clip N (fast style previews)")
     p.add_argument("--language", default=None, help='spoken language, e.g. "en", "ur" (default: auto)')
     p.add_argument("--llm", default=None, choices=["claude", "codex", "anthropic_api", "builtin"],
                    help="who picks the clips (default: first connected)")
     args = p.parse_args()
+    if args.webcam and args.layout != "crop":
+        p.error("--webcam requires --layout crop")
 
     source = os.path.abspath(args.source)
     base = os.path.splitext(source)[0]
@@ -38,7 +44,8 @@ def main() -> None:
 
     opts = ClipOptions(
         captions=not args.no_captions, caption_style=args.style, hook_title=not args.no_hook,
-        sfx=not args.no_sfx, music=args.music, layout=args.layout,
+        sfx=not args.no_sfx, music=args.music, webcam=args.webcam, layout=args.layout,
+        webcam_mode=args.webcam_mode, webcam_position=args.webcam_position,
         max_clips=args.clips, clip_seconds=args.seconds, only=args.only, language=args.language,
         llm=args.llm,
     )

@@ -124,62 +124,53 @@ $('disconnect-claude').addEventListener('click', () => {
 $('refresh-ai').addEventListener('click', () => loadOptions(true));
 loadOptions();
 
+function updateWebcamVisibility() {
+  const layout = $('form').elements.namedItem('layout');
+  const webcam = $('form').elements.namedItem('webcam');
+  const isCrop = layout.value === 'crop';
+  $('webcam-option').classList.toggle('hidden', !isCrop);
+  $('webcam-option').classList.toggle('flex', isCrop);
+  if (!isCrop) webcam.checked = false;
+  webcam.disabled = !isCrop;
+  updateWebcamModeVisibility();
+}
+$('form').elements.namedItem('layout').addEventListener('change', updateWebcamVisibility);
+updateWebcamVisibility();
+
+$('new-job-button').addEventListener('click', () => {
+  const panel = $('new-job-panel');
+  const open = panel.classList.toggle('hidden') === false;
+  $('new-job-button').setAttribute('aria-expanded', String(open));
+  $('new-job-button').textContent = open ? 'Close form' : '+ New job';
+  if (open) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target;
   const data = new FormData(form);
   ['captions', 'hook_title', 'sfx', 'music'].forEach(k => data.set(k, form.elements.namedItem(k).checked));
+  data.set('webcam', form.elements.namedItem('layout').value === 'crop' && form.elements.namedItem('webcam').checked);
+  data.set('webcam_mode', form.elements.namedItem('webcam_mode').value);
+  data.set('webcam_position', form.elements.namedItem('webcam_position').value);
   if (!form.elements.namedItem('file').files.length) data.delete('file');
   if (!data.get('language')) data.delete('language');
   if (claudeKey && data.get('llm') === 'anthropic_api') data.set('anthropic_api_key', claudeKey);
   $('go').disabled = true;
-  $('clips').innerHTML = '';
-  $('msg').textContent = '';
-  $('status').classList.remove('hidden');
+  $('jobs-message').textContent = 'Submitting video…';
   try {
     const response = await fetch('/jobs', { method: 'POST', body: data });
     const body = await response.json();
     if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Could not start job');
-    poll(body.job_id);
+    $('jobs-message').textContent = 'Video added. You can start another.';
+    await refreshJobs();
+    $('new-job-panel').classList.add('hidden');
+    $('new-job-button').setAttribute('aria-expanded', 'false');
+    $('new-job-button').textContent = '+ New job';
+    $('jobs').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    $('msg').textContent = error.message;
+    $('jobs-message').textContent = error.message;
+  } finally {
     $('go').disabled = false;
   }
 });
-
-async function poll(id) {
-  try {
-    const job = await (await fetch(`/jobs/${id}`)).json();
-    $('stage').textContent = job.status.replace('_', ' ');
-    $('pct').textContent = job.progress + '%';
-    $('bar').style.width = job.progress + '%';
-    if (job.status === 'failed') { $('msg').textContent = job.error; $('go').disabled = false; return; }
-    if (job.status === 'done') {
-      $('stage').textContent = `done · picked by ${llmNames[job.llm_used] ?? job.llm_used}`;
-      if (job.warnings) { $('msg').classList.replace('text-red-400', 'text-amber-300'); $('msg').textContent = job.warnings; }
-      return showClips(id);
-    }
-    setTimeout(() => poll(id), 2000);
-  } catch (error) {
-    $('msg').textContent = error.message;
-    $('go').disabled = false;
-  }
-}
-
-async function showClips(id) {
-  const clips = await (await fetch(`/jobs/${id}/clips`)).json();
-  $('clips').innerHTML = clips.map(c => `
-    <article class="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">
-      <video src="${escapeHtml(c.url)}" controls playsinline class="aspect-[9/16] w-full bg-black"></video>
-      <div class="space-y-1 p-4">
-        <div class="flex items-center justify-between">
-          <span class="rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] uppercase tracking-widest text-neutral-300">${escapeHtml(c.category)}</span>
-          <span class="text-xs font-bold text-yellow-300">${escapeHtml(c.score)}/10</span>
-        </div>
-        <h3 class="font-bold leading-snug">${escapeHtml(c.title)}</h3>
-        <p class="text-xs text-neutral-400">${escapeHtml(c.reason)}</p>
-        <a href="${escapeHtml(c.url)}?download=true" class="inline-block pt-2 text-xs font-semibold text-yellow-300 hover:underline">Download</a>
-      </div>
-    </article>`).join('');
-  $('go').disabled = false;
-}

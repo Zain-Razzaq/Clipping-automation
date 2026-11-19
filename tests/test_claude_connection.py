@@ -58,7 +58,7 @@ class ClaudeConnectionTests(unittest.TestCase):
         fake_db = Mock()
         fake_db.__enter__ = Mock(return_value=fake_db)
         fake_db.__exit__ = Mock(return_value=False)
-        job = SimpleNamespace(id='job-one', api_key_required=True, status='queued', error=None)
+        job = SimpleNamespace(id='job-one', api_key_required=True, status='queued', error=None, cancel_requested=False)
         fake_db.get.return_value = job
         with patch('worker.runner.SessionLocal', return_value=fake_db):
             with patch('worker.runner.get_storage'):
@@ -66,18 +66,17 @@ class ClaudeConnectionTests(unittest.TestCase):
                     run_job('job-one', None)
         self.assertEqual(job.status, 'failed')
 
-    def test_worker_consumes_only_its_own_job_key(self):
-        import asyncio
-        from worker.worker import process_job
-        redis = Mock()
-        redis.get = AsyncMock(return_value=b'sk-ant-user-one')
-        redis.delete = AsyncMock()
-        with patch('worker.worker.asyncio.to_thread', new_callable=AsyncMock) as run:
-            asyncio.run(process_job({'redis': redis}, 'job-one'))
-        redis.get.assert_awaited_once_with('claude-key:job-one')
-        redis.delete.assert_awaited_once_with('claude-key:job-one')
-        run.assert_awaited_once()
-        self.assertEqual(run.call_args.args[1:], ('job-one', 'sk-ant-user-one'))
+    def test_worker_claims_key_in_child_not_in_queue_process(self):
+        from worker.job_process import main
+        fake_redis = Mock()
+        fake_redis.__enter__ = Mock(return_value=fake_redis)
+        fake_redis.__exit__ = Mock(return_value=False)
+        fake_redis.getdel.return_value = b'dummy-test-key'
+        with patch('worker.job_process.Redis.from_url', return_value=fake_redis):
+            with patch('worker.job_process.run_job') as run:
+                main('job-one')
+        fake_redis.getdel.assert_called_once_with('claude-key:job-one')
+        run.assert_called_once_with('job-one', 'dummy-test-key')
 
     def test_picker_uses_end_users_key_instead_of_server_key(self):
         from pipeline.highlights.llm import ask_llm

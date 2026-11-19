@@ -36,3 +36,8 @@ def health():
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/job/{job_id}", include_in_schema=False)
+def job_page(job_id: str):
+    return FileResponse(STATIC / "job.html")

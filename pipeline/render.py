@@ -22,7 +22,7 @@ VOICE_CHAIN = (
 
 def render_clip(*, source: str, start: float, end: float, info: MediaInfo, layout: Layout,
                 ass_text: str | None, sfx: list[SfxPlacement], music_path: str | None,
-                out_path: str, work_dir: str) -> str:
+                out_path: str, work_dir: str, progress=None) -> str:
     if ass_text and not has_libass():
         raise RuntimeError(
             "This ffmpeg build has no libass, so captions can't be drawn. Run inside Docker "
@@ -72,7 +72,7 @@ def render_clip(*, source: str, start: float, end: float, info: MediaInfo, layou
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-movflags", "+faststart", "-t", f"{duration:.3f}",
         os.path.abspath(out_path),
-    ], cwd=work_dir)
+    ], cwd=work_dir, progress=progress)
     return out_path
 
 

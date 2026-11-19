@@ -32,23 +32,29 @@ class EnergyCurve:
         return sorted(picked)
 
 
-def loudness_curve(wav_path: str, hop: float = 0.5) -> EnergyCurve:
+def loudness_curve(wav_path: str, hop: float = 0.5, progress=None) -> EnergyCurve:
     values: list[float] = []
     with wave.open(wav_path, "rb") as wf:
         hop_frames = int(wf.getframerate() * hop)
+        total_windows = wf.getnframes() // hop_frames
         while True:  # stream in blocks; a 2 h file never sits in memory
             chunk = wf.readframes(hop_frames)
             if len(chunk) < hop_frames * 2:
                 break
             x = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32768.0
             values.append(20 * np.log10(np.sqrt(np.mean(x * x)) + 1e-6))
+            if progress:
+                progress(len(values), 2 * total_windows, "Scanning audio")
 
     db = np.array(values, dtype=np.float32)
     if db.size == 0:
         return EnergyCurve(hop=hop, db=db, excess=db)
 
     half = int(15 / hop)
-    baseline = np.array(
-        [np.median(db[max(0, i - half): i + half + 1]) for i in range(db.size)], dtype=np.float32
-    )
+    baseline_values = []
+    for i in range(db.size):
+        baseline_values.append(np.median(db[max(0, i - half): i + half + 1]))
+        if progress:
+            progress(db.size + i + 1, 2 * db.size, "Comparing loudness")
+    baseline = np.array(baseline_values, dtype=np.float32)
     return EnergyCurve(hop=hop, db=db, excess=np.clip(db - baseline, 0, None))

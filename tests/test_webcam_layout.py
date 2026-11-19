@@ -35,10 +35,13 @@ class WebcamLayoutTests(unittest.TestCase):
         frames = [[(30, 30, 65, 72)]] * 3 + [[]] * 7
         self.assertIsNone(select_webcam_region(frames, self.info))
 
-    def test_auto_keeps_game_and_adds_face_inset(self):
-        with patch("pipeline.layout._detect_face_boxes", return_value=[[(1760, 64, 66, 72)]] * 10):
-            layout = choose_layout("game.mp4", 0, 8, self.info)
-        self.assertEqual(layout.kind, "webcam")
+    def test_independent_webcam_toggle_keeps_game_and_adds_face_inset(self):
+        region = select_webcam_region([[(1760, 64, 66, 72)]] * 10, self.info)
+        with patch("pipeline.layout._detect_face_boxes") as detect:
+            layout = choose_layout("game.mp4", 0, 8, self.info, "crop",
+                                   show_webcam=True, webcam_region=region)
+        detect.assert_not_called()
+        self.assertEqual(layout.kind, "webcam_floating")
         self.assertIn("[cams]crop=", layout.filter)
         self.assertIn("[main][cam]overlay=", layout.filter)
         self.assertLess(layout.hook_y, layout.caption_y)

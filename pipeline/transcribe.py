@@ -108,7 +108,8 @@ def _sentences(words: list[Word], max_seconds: float = 14.0) -> list[Segment]:
     return out
 
 
-def _transcribe_local(audio_path: str, language: str | None = None) -> TranscriptResult:
+def _transcribe_local(audio_path: str, language: str | None = None,
+                      progress=None) -> TranscriptResult:
     audio = _load_wav(audio_path)
     model = _get_model()
     language = language or settings.whisper_language or _detect_language(model, audio)
@@ -124,20 +125,26 @@ def _transcribe_local(audio_path: str, language: str | None = None) -> Transcrip
         segments_iter, info = model.transcribe(audio, word_timestamps=True, vad_filter=True, beam_size=5)
 
     words: list[Word] = []
+    last_reported = 0.0
     for seg in segments_iter:
+        if progress:
+            last_reported = min(float(info.duration), float(seg.end))
+            progress(last_reported, float(info.duration))
         for w in seg.words or []:
             token = w.word.strip()
             if token:
                 words.append(Word(text=token, start=round(float(w.start), 3), end=round(float(w.end), 3)))
+    if progress and last_reported < float(info.duration):
+        progress(float(info.duration), float(info.duration))
     return TranscriptResult(
         words=words, segments=_sentences(words), duration=float(info.duration), language=info.language
     )
 
 
-def transcribe(audio_path: str, language: str | None = None) -> TranscriptResult:
+def transcribe(audio_path: str, language: str | None = None, progress=None) -> TranscriptResult:
     """language: ISO code like "en" / "ur" / "hi"; None = auto-detect."""
     if settings.transcribe_mode == "local_whisper":
-        return _transcribe_local(audio_path, language)
+        return _transcribe_local(audio_path, language, progress=progress)
     if settings.transcribe_mode == "hosted":
         raise NotImplementedError("Hosted STT not wired yet; keep the TranscriptResult shape.")
     raise ValueError(f"Unknown TRANSCRIBE_MODE: {settings.transcribe_mode}")

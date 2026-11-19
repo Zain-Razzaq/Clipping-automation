@@ -2,7 +2,10 @@
 .venv
 __pycache__
 *.pyc
-storage
+storage/uploads
+storage/work
+storage/outputs
+storage/.DS_Store
 .env
 *.mp4
 *.mov

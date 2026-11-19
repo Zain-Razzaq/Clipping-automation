@@ -19,14 +19,33 @@
 </head>
 <body class="min-h-screen bg-neutral-950 text-neutral-100 font-sans antialiased">
   <main class="mx-auto max-w-6xl px-6 py-10">
-    <header class="mb-8 flex items-end justify-between">
+    <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-3xl font-black tracking-tight">Viral <span class="text-yellow-300">Clipper</span></h1>
         <p class="text-sm text-neutral-400">Long video in. Captioned, punchy shorts out.</p>
       </div>
-      <a href="/docs" class="text-xs text-neutral-500 hover:text-neutral-300">API docs</a>
+      <div class="flex items-center gap-4">
+        <button type="button" id="new-job-button" aria-expanded="false" aria-controls="new-job-panel" class="rounded-lg bg-yellow-300 px-4 py-2 text-sm font-bold text-neutral-950 hover:bg-yellow-200">+ New job</button>
+        <a href="/docs" class="text-xs text-neutral-500 hover:text-neutral-300">API docs</a>
+      </div>
     </header>
 
+    <section id="jobs" class="mt-10 scroll-mt-6" aria-label="Video jobs">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold">Jobs</h2>
+          <p class="text-xs text-neutral-400">Jobs on this instance keep running when you leave. Open one for clips and details.</p>
+        </div>
+        <div class="flex items-center gap-2" role="group" aria-label="Filter jobs">
+          <button type="button" id="job-filter-all" aria-pressed="true" class="rounded-full border border-yellow-300 bg-yellow-300/10 px-3 py-1.5 text-xs font-semibold text-yellow-300">All <span id="job-all-count"></span></button>
+          <button type="button" id="job-filter-active" aria-pressed="false" class="rounded-full border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-neutral-400 hover:text-neutral-100">Active <span id="job-active-count"></span></button>
+        </div>
+      </div>
+      <p id="jobs-message" class="mb-2 text-xs text-amber-300" role="status" aria-live="polite"></p>
+      <div id="job-list" class="space-y-2"><p class="text-sm text-neutral-500">Loading jobs…</p></div>
+    </section>
+
+    <section id="new-job-panel" class="hidden mt-8" aria-label="Create a job">
     <form id="form" class="grid gap-4 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 md:grid-cols-2">
       <div class="md:col-span-2 rounded-xl border border-neutral-800 bg-neutral-950/60 p-4">
         <div class="mb-3 flex items-center justify-between">
@@ -64,7 +83,7 @@
       <label class="block">
         <span class="text-xs uppercase tracking-widest text-neutral-400">Framing</span>
         <select name="layout" class="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2">
-          <option value="auto">Auto (speaker / streamer inset)</option>
+          <option value="auto">Auto (speaker tracking)</option>
           <option value="crop">Crop</option>
           <option value="blur">Full frame + blur</option>
         </select>
@@ -93,22 +112,30 @@
         <label class="flex items-center gap-2"><input type="checkbox" name="hook_title" checked class="accent-yellow-300" /> Hook title</label>
         <label class="flex items-center gap-2"><input type="checkbox" name="sfx" checked class="accent-yellow-300" /> Sound effects</label>
         <label class="flex items-center gap-2"><input type="checkbox" name="music" class="accent-yellow-300" /> Background music</label>
+        <label id="webcam-option" class="hidden items-center gap-2"><input type="checkbox" name="webcam" class="accent-yellow-300" /> Streamer webcam</label>
+      </div>
+      <div id="webcam-settings" class="hidden md:col-span-2 rounded-xl border border-neutral-700 bg-neutral-900/70 p-4 text-sm">
+        <p class="mb-3 text-xs uppercase tracking-widest text-neutral-400">Webcam layout</p>
+        <div class="flex flex-wrap gap-4">
+          <label class="flex items-center gap-2"><input type="radio" name="webcam_mode" value="floating" checked class="accent-yellow-300" /> Floating corner <span class="text-neutral-400">(full-screen gameplay)</span></label>
+          <label class="flex items-center gap-2"><input type="radio" name="webcam_mode" value="split" class="accent-yellow-300" /> Split screen <span class="text-neutral-400">(35% streamer, 65% gameplay)</span></label>
+        </div>
+        <label id="webcam-position" class="hidden mt-4 items-center gap-3 text-neutral-300">Streamer section
+          <select name="webcam_position" class="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2">
+            <option value="top">Top</option>
+            <option value="bottom">Bottom</option>
+          </select>
+        </label>
       </div>
       <button class="md:col-span-2 rounded-xl bg-yellow-300 py-3 font-black uppercase tracking-wider text-neutral-950 transition hover:bg-yellow-200 disabled:opacity-50" id="go">Make clips</button>
     </form>
-
-    <section id="status" class="mt-8 hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6">
-      <div class="flex items-center justify-between text-sm">
-        <span id="stage" class="font-semibold uppercase tracking-widest text-neutral-300">queued</span>
-        <span id="pct" class="tabular-nums text-neutral-400">0%</span>
-      </div>
-      <div class="mt-3 h-2 overflow-hidden rounded-full bg-neutral-800"><div id="bar" class="h-full w-0 bg-yellow-300 transition-all duration-500"></div></div>
-      <p id="msg" class="mt-3 whitespace-pre-line text-sm text-red-400"></p>
     </section>
-
-    <section id="clips" class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"></section>
   </main>
 
+  <script src="/static/progress.js" defer></script>
+  <script src="/static/job-ui.js" defer></script>
+  <script src="/static/webcam-controls.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/job-list.js" defer></script>
 </body>
 </html>

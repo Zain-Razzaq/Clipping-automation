@@ -52,6 +52,9 @@ async def create_job(
     hook_title: bool = Form(True),
     sfx: bool = Form(True),
     music: bool = Form(False),
+    webcam: bool = Form(False),
+    webcam_mode: str = Form("floating"),
+    webcam_position: str = Form("top"),
     layout: str = Form(settings.layout),
     max_clips: int = Form(settings.max_clips_per_job),
     clip_seconds: int = Form(settings.clip_duration_seconds),
@@ -73,13 +76,20 @@ async def create_job(
         raise HTTPException(400, f"caption_style must be one of {sorted(STYLES)}")
     if layout not in LAYOUTS:
         raise HTTPException(400, f"layout must be one of {sorted(LAYOUTS)}")
+    if webcam and layout != "crop":
+        raise HTTPException(400, "Streamer webcam is available only with crop framing")
+    if webcam_mode not in {"floating", "split"}:
+        raise HTTPException(400, "webcam_mode must be floating or split")
+    if webcam_position not in {"top", "bottom"}:
+        raise HTTPException(400, "webcam_position must be top or bottom")
     llm = llm or None
     if llm and llm not in connected_ids() and not (llm == "anthropic_api" and key):
         raise HTTPException(400, f"llm '{llm}' is not connected. Connected: {connected_ids()}")
 
     job = Job(
         source_url=source_url or None, want_captions=captions, caption_style=caption_style,
-        hook_title=hook_title, want_sfx=sfx, want_music=music, layout=layout,
+        hook_title=hook_title, want_sfx=sfx, want_music=music, want_webcam=webcam,
+        webcam_mode=webcam_mode, webcam_position=webcam_position, layout=layout,
         max_clips=max(1, min(max_clips, 15)), clip_seconds=max(10, min(clip_seconds, 90)),
         language=(language or "").strip().lower()[:5] or None, llm=llm,
         api_key_required=bool(key),
@@ -108,9 +118,27 @@ async def create_job(
 
 
 @router.get("/jobs", response_model=list[JobOut])
-def list_jobs(limit: int = 20):
+def list_jobs(limit: int = 50, offset: int = 0):
     with SessionLocal() as db:
-        return db.query(Job).order_by(Job.created_at.desc()).limit(limit).all()
+        return (db.query(Job).order_by(Job.created_at.desc(), Job.id.desc())
+                .offset(max(0, offset)).limit(max(1, min(limit, 100))).all())
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobOut)
+async def cancel_job(job_id: str, request: Request):
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        if job.status in ("done", "failed"):
+            raise HTTPException(409, "This job has already finished")
+        if job.status not in ("cancelled", "cancelling"):
+            job.cancel_requested = True
+            job.status = "cancelled" if job.status == "queued" else "cancelling"
+            db.commit()
+        status = JobOut.model_validate(job)
+    # Discard a per-job Claude key if the worker has not claimed it yet.
+    await request.app.state.arq.delete(redis_key(job_id))
+    return status
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
